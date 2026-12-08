@@ -3,12 +3,13 @@
 "The Daily Solana Research Formula"
 (u-cukimbekk-the-daily-solana-research-formula-6210d10f).
 
-The program writes one practical AI workflow formula to
-$MAKEFUN_OUTPUT_DIR/entry.txt: a regime-first daily loop that automates
-Solana market research and alerting. The gate requires UTF-8 text of 1
-to 600 characters, not only white space, so the program checks its own
-output against those limits before it writes anything — including that
-the text carries no leading or trailing white space.
+Output contract: the program writes one practical AI workflow formula to
+``entry.txt`` under ``$MAKEFUN_OUTPUT_DIR`` (default ``/output``) — UTF-8
+text of 1 to 600 characters, not only white space, with no leading or
+trailing white space. Nothing is written under the repository root. A
+bad edit fails loudly here (specific error per gate) instead of failing
+silently in the grader. Character count is by Unicode code point,
+matching the gate.
 
 The formula: classify the market regime first (30d realised vol + DEX
 volume sets a quiet or violent regime, thresholds scale with it, so a
@@ -51,26 +52,74 @@ ENTRY = (
     "Sat retune to 1-in-4 hits."
 )
 
+MIN_CHARS = 1
+MAX_CHARS = 600
+OUTPUT_FILENAME = "entry.txt"
+DEFAULT_OUTPUT_DIR = "/output"
 
-def main() -> int:
-    text = ENTRY
-    if not (1 <= len(text) <= 600):
-        print(f"entry is {len(text)} chars, outside the 1-600 gate", file=sys.stderr)
-        return 1
-    if text != text.strip() or not text.strip():
-        print("entry has leading/trailing whitespace or is blank", file=sys.stderr)
-        return 1
-    out_dir = os.environ.get("MAKEFUN_OUTPUT_DIR", "/output")
+
+class EntryError(ValueError):
+    """A gate violation in the entry text, with a specific message."""
+
+
+def check_structure(text: str) -> None:
+    """A formula is a loop: all six numbered steps must be present."""
+    missing = [f"{n})" for n in range(1, 7) if f"{n})" not in text]
+    if missing:
+        raise EntryError(
+            f"formula is missing its numbered steps: {', '.join(missing)}"
+        )
+
+
+def validate(text: str) -> None:
+    """Raise EntryError naming the exact gate the text breaks."""
+    if not isinstance(text, str):
+        raise EntryError(f"entry is not text (got {type(text).__name__})")
+    if not text.strip():
+        raise EntryError("entry is empty or only whitespace")
+    if len(text) < MIN_CHARS:
+        raise EntryError(
+            f"entry is {len(text)} characters, below the {MIN_CHARS} minimum"
+        )
+    if len(text) > MAX_CHARS:
+        raise EntryError(
+            f"entry is {len(text)} characters, over the {MAX_CHARS} maximum"
+        )
+    if text != text.strip():
+        raise EntryError("entry has leading or trailing whitespace")
+    try:
+        text.encode("utf-8")
+    except UnicodeEncodeError as exc:
+        raise EntryError(f"entry is not valid UTF-8: {exc}") from exc
+    check_structure(text)
+
+
+def output_dir() -> str:
+    """The directory the entry is written to (env override or default)."""
+    return os.environ.get("MAKEFUN_OUTPUT_DIR", DEFAULT_OUTPUT_DIR)
+
+
+def write_entry(text: str, out_dir: str) -> tuple[str, bytes]:
+    """Validate, write, and read back the entry; return (path, bytes)."""
+    validate(text)
     os.makedirs(out_dir, exist_ok=True)
-    path = os.path.join(out_dir, "entry.txt")
+    path = os.path.join(out_dir, OUTPUT_FILENAME)
     with open(path, "w", encoding="utf-8", newline="") as f:
         f.write(text)
     with open(path, "rb") as f:
         written = f.read()
     if written != text.encode("utf-8"):
-        print("written entry.txt is not byte-identical to the validated text", file=sys.stderr)
+        raise EntryError("written entry.txt is not byte-identical to the text")
+    return path, written
+
+
+def main(argv: list[str] | None = None) -> int:
+    try:
+        path, written = write_entry(ENTRY, output_dir())
+    except EntryError as exc:
+        print(f"gate check failed: {exc}", file=sys.stderr)
         return 1
-    print(f"wrote {path}: {len(text)} chars, {len(written)} bytes")
+    print(f"wrote {path}: {len(ENTRY)} chars, {len(written)} bytes")
     return 0
 
 
